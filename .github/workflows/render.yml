@@ -73,6 +73,11 @@ on:
         required: false
         default: "off"
         type: string
+      cut_silence:
+        description: "cut silent gaps with auto-editor (true/false)"
+        required: false
+        default: "false"
+        type: string
       font:
         description: "static mode: Arabic typeface"
         required: false
@@ -186,6 +191,21 @@ jobs:
             python3 voice.py --video out/reel.mp4 --text "$VOICE" --out out/reel_voiced.mp4
           fi
           mv out/reel_voiced.mp4 out/reel.mp4
+          ffprobe -v error -show_entries format=duration -of default=nw=1 out/reel.mp4
+
+      - name: Cut silent gaps
+        if: inputs.cut_silence == 'true'
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet auto-editor
+          auto-editor --version
+          if auto-editor out/reel.mp4 --no-open -o out/reel_cut.mp4; then
+            echo "auto-editor cut it"
+          else
+            echo "auto-editor failed, falling back to ffmpeg silencedetect" >&2
+            python3 cut_silence.py out/reel.mp4 out/reel_cut.mp4
+          fi
+          mv out/reel_cut.mp4 out/reel.mp4
           ffprobe -v error -show_entries format=duration -of default=nw=1 out/reel.mp4
 
       - name: Upload the video (artifact only, expires in a day)
