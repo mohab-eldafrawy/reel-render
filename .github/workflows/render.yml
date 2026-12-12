@@ -122,6 +122,11 @@ jobs:
           curl -fsSL -o fonts/Almarai-Regular.ttf "$base/almarai/Almarai-Regular.ttf"
           curl -fsSL -o fonts/Almarai-ExtraBold.ttf "$base/almarai/Almarai-ExtraBold.ttf"
           ls -l fonts
+          # register the fonts with fontconfig too, so libass always resolves them
+          mkdir -p "$HOME/.local/share/fonts"
+          cp fonts/*.ttf "$HOME/.local/share/fonts/" 2>/dev/null || true
+          fc-cache -f >/dev/null 2>&1 || true
+          fc-list | grep -icE 'almarai|naskh|amiri' || true
           python3 -m pip install --quiet edge-tts ffmpeg-normalize
           python3 -c "import edge_tts, ffmpeg_normalize; print('edge-tts', edge_tts.__version__)"
           # icons mode: rasterise the icon sprite (assets/icons.svg) to a PNG grid
@@ -216,6 +221,29 @@ jobs:
           fi
           mv out/reel_cut.mp4 out/reel.mp4
           ffprobe -v error -show_entries format=duration -of default=nw=1 out/reel.mp4
+
+      - name: Verify the captions actually rendered
+        run: |
+          set -euo pipefail
+          check() {
+            ffmpeg -hide_banner -ss "$1" -i out/reel.mp4 -frames:v 1 \
+              -vf "crop=1080:340:0:1060,signalstats,metadata=print:key=lavfi.signalstats.YMIN" \
+              -f null - 2>&1 | grep -o 'YMIN=[0-9]*' | head -1 | cut -d= -f2
+          }
+          fail=0
+          for t in 1.6 5.6 9.6; do
+            y=$(check "$t")
+            echo "t=${t}s caption-band YMIN=${y}"
+            if [ -z "$y" ] || [ "$y" -gt 150 ]; then
+              echo "NO CAPTION at ${t}s (band is flat)" >&2
+              fail=1
+            fi
+          done
+          if [ "$fail" = "1" ]; then
+            echo "captions are missing from the render" >&2
+            exit 1
+          fi
+          echo "captions verified"
 
       - name: Diagnostics (fonts, subtitles, a frame)
         if: always()
