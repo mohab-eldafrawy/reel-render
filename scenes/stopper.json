@@ -1,0 +1,19 @@
+{
+  "brand": "لبنى ستور",
+  "beats": [
+    {"icon": "droplet", "text": "حوضك بيسد؟"},
+    {"icon": "bug", "text": "ريحة وحشرات؟"},
+    {"icon": "circle-dot", "text": "الحل سدادة"},
+    {"icon": "shield-check", "text": "بتقفل البالوعة"},
+    {"icon": "ruler-2", "text": "مقاس واحد"},
+    {"icon": "bath", "text": "ينفع أي حوض"},
+    {"icon": "hand-stop", "text": "بتنشال بإيدك"},
+    {"icon": "sparkles", "text": "وسهلة التنضيف"},
+    {"icon": "tag", "text": "79 جنيه", "gold": true},
+    {"icon": "coins", "text": "2 بـ 139", "gold": true},
+    {"icon": "gift", "text": "3 بـ 189", "gold": true},
+    {"icon": "heart", "text": "تابع", "sec": 1.4},
+    {"icon": "bookmark", "text": "احفظ", "sec": 1.4},
+    {"icon": "message-circle", "text": "وعلّق", "sec": 1.4}
+  ]
+}
