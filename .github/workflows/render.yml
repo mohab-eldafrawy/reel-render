@@ -1,21 +1,24 @@
 name: render-reel
 
-# Builds a vertical 1080x1920 MP4 and publishes it as a public release asset
-# (a plain download link). Two modes:
+# Builds a vertical 1080x1920 MP4. Two modes:
 #
 #   static : one block of Arabic text over a photo/clip or a solid colour.
 #   icons  : the «كرم وكريم» template - beige canvas, navy line-art icons that
 #            appear one at a time with a sound, two-word captions that change
 #            with them, gold numbers, brand wordmark at the bottom.
 #
-# Run it from the Actions tab, or dispatch it from the store bot:
-#   POST /repos/{owner}/{repo}/actions/workflows/render.yml/dispatches
-#   {"ref":"main","inputs":{"mode":"icons","scene":"stopper"}}
+# Voice-over: pass audio_url with a REAL recording (voice note, mp3/ogg/m4a/wav).
+# That recording is the soundtrack - no TTS is run at all. If it is longer than
+# the scene, every beat is stretched by the same factor so the captions stay
+# with the icons and the video ends just after the voice does.
 #
-# The video leaves as a workflow ARTIFACT, never a release: artifacts of this
-# private repo are only downloadable with the bot's token, and they expire in a
-# day. Nothing here is public, and the run log is private too, so a client name
-# in an input stays inside the account.
+# Dispatch it:
+#   POST /repos/{owner}/{repo}/actions/workflows/render.yml/dispatches
+#   {"ref":"main","inputs":{"mode":"icons","scene":"qabl-elemda","audio_url":"https://..."}}
+#
+# The video leaves as a workflow ARTIFACT, never a release: it is downloadable
+# with the bot's token and expires in a day. Keep client names and phone
+# numbers out of the inputs - anyone who can read the repo can read a run.
 
 on:
   workflow_dispatch:
@@ -54,7 +57,7 @@ on:
         type: choice
         options: [center, top, bottom]
       seconds:
-        description: "static mode: length in seconds (3-30)"
+        description: "static mode: length in seconds (3-30), ignored when audio_url is set"
         required: false
         default: "8"
         type: string
@@ -73,13 +76,18 @@ on:
         required: false
         default: ""
         type: string
+      audio_url:
+        description: "REAL voice-over (voice note / recording). Used instead of any TTS and sets the length."
+        required: false
+        default: ""
+        type: string
       voice:
-        description: "voice-over: off | auto (read the scene/text) | the exact Arabic line"
+        description: "TTS fallback only: off | auto (read the scene/text) | the exact Arabic line"
         required: false
         default: "off"
         type: string
       cut_silence:
-        description: "cut silent gaps with auto-editor (true/false)"
+        description: "cut silent gaps with auto-editor (true/false), TTS only"
         required: false
         default: "false"
         type: string
@@ -139,6 +147,21 @@ jobs:
           rsvg-convert -w 2048 -h 2048 assets/icons.svg -o build/icons.png
           ls -l build
 
+      - name: Fetch the real voice-over
+        if: inputs.audio_url != ''
+        env:
+          AUDIO_URL: ${{ inputs.audio_url }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          curl -fsSL --retry 3 --retry-delay 2 --max-time 180 -o build/voice-in "$AUDIO_URL"
+          ls -l build/voice-in
+          ffprobe -v error -show_entries format=format_name,duration -of default=nw=1 build/voice-in
+          # one mono 44.1k wav whatever the phone recorded
+          ffmpeg -y -hide_banner -loglevel error -i build/voice-in -vn -ac 1 -ar 44100 build/voice.wav
+          ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 build/voice.wav \
+            | sed 's/^/voice seconds: /'
+
       - name: Render the reel
         env:
           MODE: ${{ inputs.mode }}
@@ -152,8 +175,11 @@ jobs:
           BRAND: ${{ inputs.brand }}
           MUSIC_URL: ${{ inputs.music_url }}
           FONT_CHOICE: ${{ inputs.font }}
+          AUDIO_URL: ${{ inputs.audio_url }}
         run: |
           set -euo pipefail
+          HAVE_VOICE=0
+          if [ -n "$AUDIO_URL" ] && [ -f build/voice.wav ]; then HAVE_VOICE=1; fi
           if [ "$MODE" = "icons" ]; then
             SCENE_FILE="scenes/${SCENE}.json"
             if [ ! -f "$SCENE_FILE" ]; then SCENE_FILE="$SCENE"; fi
@@ -164,12 +190,19 @@ jobs:
             echo "scene: $SCENE_FILE"
             EXTRA=()
             if [ -n "$MEDIA_URL" ]; then EXTRA+=(--media-url "$MEDIA_URL"); fi
+            if [ "$HAVE_VOICE" = "1" ]; then EXTRA+=(--voice-track build/voice.wav); fi
             python3 karam.py --scene "$SCENE_FILE" --icons build/icons.png \
               --fontsdir fonts --out out/reel.mp4 "${EXTRA[@]}"
           else
             if [ -z "$TEXT" ]; then
               echo "static mode needs text" >&2
               exit 1
+            fi
+            if [ "$HAVE_VOICE" = "1" ]; then
+              # the recording sets the length; keep half a second of air after it
+              vsec=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 build/voice.wav)
+              SECONDS_IN=$(awk -v d="$vsec" 'BEGIN{s=int(d+0.6); if (d+0.6-s>0) s++; if (s<3) s=3; if (s>120) s=120; print s}')
+              echo "static length from the voice: ${SECONDS_IN}s"
             fi
             FONT_NAME="Noto Naskh Arabic"
             if [ "$FONT_CHOICE" = "amiri" ]; then FONT_NAME="Amiri"; fi
@@ -178,13 +211,20 @@ jobs:
             if [ -n "$IMAGE_URL" ]; then ARGS+=(--image "$IMAGE_URL"); fi
             if [ -n "$MUSIC_URL" ]; then ARGS+=(--music "$MUSIC_URL"); fi
             python3 render.py "${ARGS[@]}"
+            if [ "$HAVE_VOICE" = "1" ]; then
+              ffmpeg -y -hide_banner -loglevel warning -i out/reel.mp4 -i build/voice.wav \
+                -map 0:v -map 1:a -c:v copy -c:a aac -b:a 128k -shortest out/reel_v.mp4
+              mv out/reel_v.mp4 out/reel.mp4
+            fi
           fi
           ffprobe -v error -select_streams v:0 \
             -show_entries stream=width,height -of default=nw=1 out/reel.mp4
+          ffprobe -v error -show_entries format=duration -of default=nw=1 out/reel.mp4
+          ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of default=nw=1 out/reel.mp4
           ls -l out/reel.mp4
 
-      - name: Add the Egyptian voice-over
-        if: inputs.voice != 'off'
+      - name: Add the Egyptian voice-over (TTS fallback)
+        if: inputs.voice != 'off' && inputs.audio_url == ''
         env:
           VOICE: ${{ inputs.voice }}
           MODE: ${{ inputs.mode }}
@@ -208,7 +248,7 @@ jobs:
           ffprobe -v error -show_entries format=duration -of default=nw=1 out/reel.mp4
 
       - name: Cut silent gaps
-        if: inputs.cut_silence == 'true'
+        if: inputs.cut_silence == 'true' && inputs.audio_url == ''
         run: |
           set -euo pipefail
           python3 -m pip install --quiet auto-editor
@@ -230,8 +270,13 @@ jobs:
               -vf "crop=1080:340:0:1060,signalstats,metadata=print:key=lavfi.signalstats.YMIN" \
               -f null - 2>&1 | grep -o 'YMIN=[0-9]*' | head -1 | cut -d= -f2
           }
+          total=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 out/reel.mp4)
+          # sample three points inside the body of the reel, whatever its length
+          t1=$(python3 -c "print(round($total*0.08,2))")
+          t2=$(python3 -c "print(round($total*0.45,2))")
+          t3=$(python3 -c "print(round($total*0.80,2))")
           fail=0
-          for t in 1.6 5.6 9.6; do
+          for t in "$t1" "$t2" "$t3"; do
             y=$(check "$t")
             echo "t=${t}s caption-band YMIN=${y}"
             if [ -z "$y" ] || [ "$y" -gt 150 ]; then
@@ -244,6 +289,20 @@ jobs:
             exit 1
           fi
           echo "captions verified"
+
+      - name: Verify the voice-over is in the file
+        if: inputs.audio_url != ''
+        run: |
+          set -euo pipefail
+          stream=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name \
+            -of default=nw=1:nk=1 out/reel.mp4)
+          echo "audio stream: ${stream}"
+          if [ -z "$stream" ]; then
+            echo "the reel has no audio track" >&2
+            exit 1
+          fi
+          ffmpeg -hide_banner -i out/reel.mp4 -af volumedetect -f null - 2>&1 \
+            | grep -E 'mean_volume|max_volume' || true
 
       - name: Diagnostics (fonts, subtitles, a frame)
         if: always()
@@ -274,4 +333,8 @@ jobs:
             echo "### Reel ready"
             echo ""
             echo "artifact: reel (run ${{ github.run_id }}), expires in 1 day"
+            if [ -n "${{ inputs.audio_url }}" ]; then
+              echo ""
+              echo "voice-over: the recording at audio_url (no TTS)"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
