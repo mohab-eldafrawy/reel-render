@@ -3,19 +3,23 @@
  "beats": [
   {
    "icon": "droplet",
-   "text": "مشكلة في البيت؟"
+   "text": "الحوض بيطير"
   },
   {
    "icon": "bug",
-   "text": "الحل بسيط"
+   "text": "المياه بتتسرب"
   },
   {
    "icon": "circle-dot",
-   "text": "منتج عملي"
+   "text": "السدادة بتمنع تسرب"
   },
   {
    "icon": "shield-check",
-   "text": "وسهل الاستخدام"
+   "text": "الحوض يبقى نظيف"
+  },
+  {
+   "icon": "ruler-2",
+   "text": "التنظيف سهل جدا"
   },
   {
    "icon": "tag",
