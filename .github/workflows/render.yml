@@ -68,6 +68,11 @@ on:
         required: false
         default: ""
         type: string
+      voice:
+        description: "voice-over: off | auto (read the scene/text) | the exact Arabic line"
+        required: false
+        default: "off"
+        type: string
       font:
         description: "static mode: Arabic typeface"
         required: false
@@ -107,6 +112,8 @@ jobs:
           curl -fsSL -o fonts/Almarai-Regular.ttf "$base/almarai/Almarai-Regular.ttf"
           curl -fsSL -o fonts/Almarai-ExtraBold.ttf "$base/almarai/Almarai-ExtraBold.ttf"
           ls -l fonts
+          python3 -m pip install --quiet edge-tts ffmpeg-normalize
+          python3 -c "import edge_tts, ffmpeg_normalize; print('edge-tts', edge_tts.__version__)"
           # icons mode: rasterise the icon sprite (assets/icons.svg) to a PNG grid
           if ! command -v rsvg-convert >/dev/null 2>&1; then
             sudo apt-get update -qq || true
@@ -157,6 +164,29 @@ jobs:
           ffprobe -v error -select_streams v:0 \
             -show_entries stream=width,height -of default=nw=1 out/reel.mp4
           ls -l out/reel.mp4
+
+      - name: Add the Egyptian voice-over
+        if: inputs.voice != 'off'
+        env:
+          VOICE: ${{ inputs.voice }}
+          MODE: ${{ inputs.mode }}
+          SCENE: ${{ inputs.scene }}
+          TEXT: ${{ inputs.text }}
+        run: |
+          set -euo pipefail
+          if [ "$VOICE" = "auto" ]; then
+            if [ "$MODE" = "icons" ]; then
+              SCENE_FILE="scenes/${SCENE}.json"
+              if [ ! -f "$SCENE_FILE" ]; then SCENE_FILE="$SCENE"; fi
+              python3 voice.py --video out/reel.mp4 --scene "$SCENE_FILE" --out out/reel_voiced.mp4
+            else
+              python3 voice.py --video out/reel.mp4 --text "$TEXT" --out out/reel_voiced.mp4
+            fi
+          else
+            python3 voice.py --video out/reel.mp4 --text "$VOICE" --out out/reel_voiced.mp4
+          fi
+          mv out/reel_voiced.mp4 out/reel.mp4
+          ffprobe -v error -show_entries format=duration -of default=nw=1 out/reel.mp4
 
       - name: Upload the video (artifact only, expires in a day)
         uses: actions/upload-artifact@v4
