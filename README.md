@@ -1,49 +1,70 @@
 # reel-render
 
-قالب ريل عمودي 1080×1920 بيطلع فيديو MP4 بنص عربي واضح، من غير أي سيرفر وأي فلوس.
-كل حاجة بتشتغل على GitHub Actions، والملف النهائي بينزل على لينك تحميل عام.
+قالب ريل عمودي 1080×1920 بنص عربي واضح، بيشتغل على GitHub Actions، من غير أي سيرفر.
+الفيديو بيطلع كـ**artifact خاص** (مش لينك عام) وبيتنزّل بالتوكن بس، وبينتهي بعد يوم.
 
-A free, serverless render path for vertical (Reels / Shorts / TikTok) videos with
-Arabic text burned in: one GitHub Actions run in, one public MP4 link out.
+A private, serverless render path for vertical (Reels / Shorts / TikTok) videos with
+Arabic text burned in, an Egyptian voice-over, and a downloadable MP4 at the end.
 
-## What it does
+## Modes
 
-1. Takes Arabic text, an optional background image or clip URL, and a colour style.
-2. Draws the text with ffmpeg's **libass** filter, which shapes Arabic properly
-   (HarfBuzz + bidi), so letters join and read right to left. `drawtext` cannot do
-   this, which is why the text goes through a generated `.ass` subtitle file.
-3. Renders 1080×1920, H.264, 30 fps, `+faststart`, AAC audio.
-4. Publishes the file as a **release asset** on this repo. Because the repo is
-   public, the link downloads with no login:
-   `https://github.com/<owner>/<repo>/releases/download/reel-<run_id>/reel.mp4`
-
-Nothing secret is stored here: no keys, no tokens, no customer data. The workflow
-uses the run's own `GITHUB_TOKEN` to create the release.
-
-## Run it by hand
-
-Actions → **render-reel** → *Run workflow*, fill in the inputs, run.
-The job summary at the end prints the video link.
+**`static`** — one block of Arabic text over a photo/clip or a solid colour.
+**`icons`** — the «كرم وكريم» template: beige canvas, navy line-art icons that appear
+one at a time (one every ~2 s) with a short sound, two-word captions that change with
+them, gold numbers, brand wordmark at the bottom.
 
 ## Inputs
 
-| input | required | default | meaning |
-|---|---|---|---|
-| `text` | yes | — | Arabic text. Use `|` for a line break. |
-| `image_url` | no | empty | Background image (jpg/png) or video clip (mp4/mov) URL. Empty = solid colour. |
-| `style` | no | `dark` | `dark`, `beige`, `navy`, `white`. |
-| `valign` | no | `center` | `center`, `top`, `bottom`. |
-| `seconds` | no | `8` | Length in seconds (3–30). |
-| `brand` | no | empty | Small footer line, e.g. the shop name. |
-| `music_url` | no | empty | mp3/m4a URL. Empty = silent track. |
-| `font` | no | `noto` | `noto` (Noto Naskh Arabic) or `amiri`. |
+| input | default | meaning |
+|---|---|---|
+| `mode` | `static` | `static` or `icons` |
+| `scene` | `stopper` | icons mode: a name in `scenes/` or a path |
+| `text` | — | static mode: Arabic text, `|` for a line break |
+| `image_url` | — | static mode: background image/clip URL (empty = solid colour) |
+| `style` | `dark` | static mode: `dark`, `beige`, `navy`, `white` |
+| `valign` | `center` | static mode: `center`, `top`, `bottom` |
+| `seconds` | `8` | static mode: length (3–30) |
+| `brand` | — | footer line / wordmark |
+| `music_url` | — | static mode: mp3/m4a URL |
+| `font` | `noto` | static mode: `noto` or `amiri` |
+| `voice` | `off` | `off`, `auto` (read the scene captions / the text), or the exact Arabic line |
+| `cut_silence` | `false` | cut silent gaps with auto-editor (ffmpeg fallback) |
+
+## How it works
+
+1. **Text** is drawn through ffmpeg's **libass** filter, which shapes Arabic properly
+   (HarfBuzz + bidi). `drawtext` cannot do this, which is why the text goes through a
+   generated `.ass` subtitle file.
+2. **Icons** come from `assets/icons.svg` — a 4×4 grid of line-art icons (Tabler, MIT),
+   rasterised to `build/icons.png` with `rsvg-convert` at the start of each run. The
+   sprite is staged on a small canvas so the icons animate cheaply, then composited once.
+3. **Sound** is generated, not shipped: `karam.py` writes a 44.1 kHz WAV with one short
+   pop per beat (pure Python `wave`), so there are no audio assets to lose.
+4. **Voice-over** (`voice.py`): edge-tts, `ar-EG-ShakirNeural` (Egyptian male) or
+   `ar-EG-SalmaNeural`. The service drops long requests, so the script is split into
+   sentences, retried, and joined. The voice is sped up (max 1.4×) to fit the video,
+   mixed over the icon sounds (ducked to 0.32), then loudness-normalised to −14 LUFS.
+5. **Output**: `out/reel.mp4`, 1080×1920, H.264 + AAC, `+faststart`, uploaded as a
+   workflow artifact that expires in a day.
+
+Nothing secret lives in this repo. Fonts (Noto Naskh Arabic, Amiri, Almarai) are
+downloaded from the Google Fonts repository at run time.
+
+## Privacy
+
+- **No releases.** The video leaves as an artifact, which GitHub only serves to an
+  authenticated token holder. There is no public link to a video, ever.
+- **Keep this repository private.** Then the run log — which contains the text and any
+  voice-over line you pass in — is private too. On a public repo the log is public.
+- **Media**: pass a short-lived signed URL from private storage (or a file inside this
+  private repo). Never a public image link for client or project material.
+- Artifacts expire after `retention-days: 1`; the bot downloads and forwards the file,
+  so nothing needs to linger.
 
 ## Call it from the bot
 
-The workflow is `workflow_dispatch`, so anything that can make an authenticated
-GitHub API call can trigger it. Use a **fine-grained token** limited to this one
-repo with `Actions: read and write` + `Contents: read and write`, stored as a
-secret in the bot (Cloudflare secret, never in code).
+Use a **fine-grained token** limited to this one repo with `Actions: read and write`
+(and `Contents: read`), stored as a secret in the bot — never in code.
 
 ```js
 const OWNER = "mohab-eldafrawy", REPO = "reel-render", TOKEN = env.GITHUB_TOKEN;
@@ -53,31 +74,31 @@ const gh = (path, init = {}) => fetch(`https://api.github.com/repos/${OWNER}/${R
     Authorization: `Bearer ${TOKEN}`,
     Accept: "application/vnd.github+json",
     "User-Agent": "lubna-store-bot",
-    "Content-Type": "application/json",
     ...(init.headers || {}),
   },
 });
 
 // 1. trigger
+const startedAt = Date.now();
 await gh("/actions/workflows/render.yml/dispatches", {
   method: "POST",
   body: JSON.stringify({ ref: "main", inputs: {
-    text: "حامل لابتوب معدني|299 جنيه والتوصيل على العميل",
-    image_url: "https://example.com/photo.jpg",
-    style: "dark", seconds: "8", brand: "لبنى ستور",
+    mode: "icons", scene: "stopper", voice: "auto",
   }}),
 });
 
-// 2. find the run that was just created and wait for it
-async function waitForVideo(startedAfterMs) {
+// 2. find the run, wait, then download the artifact zip
+async function waitForVideo() {
   for (let i = 0; i < 60; i++) {
     const runs = await (await gh("/actions/workflows/render.yml/runs?per_page=5")).json();
-    const run = runs.workflow_runs.find(r => Date.parse(r.created_at) >= startedAfterMs - 15000);
+    const run = runs.workflow_runs.find(r => Date.parse(r.created_at) >= startedAt - 15000);
     if (run && run.status === "completed") {
       if (run.conclusion !== "success") throw new Error("render failed: " + run.html_url);
-      // 3. the release tag is reel-<run_id>
-      const rel = await (await gh(`/releases/tags/reel-${run.id}`)).json();
-      return rel.assets[0].browser_download_url;
+      const arts = await (await gh(`/actions/runs/${run.id}/artifacts`)).json();
+      const art = arts.artifacts.find(a => a.name === "reel");
+      // 3. the zip (a 302 to a signed URL); unzip in memory, then send reel.mp4
+      const zip = await gh(`/actions/artifacts/${art.id}/zip`);
+      return zip.arrayBuffer();
     }
     await new Promise(r => setTimeout(r, 5000));
   }
@@ -85,16 +106,37 @@ async function waitForVideo(startedAfterMs) {
 }
 ```
 
-A run takes roughly 1–2 minutes, almost all of it `apt-get` and the x264 encode.
+A run takes about 1–2 minutes: fonts + sprite, the encode, the voice, the normalise.
 
-## Notes
+## Local use
 
-- Links are release assets, so they keep working. Old runs pile up as releases;
-  delete them in the Releases tab when you want to tidy up.
-- The repo has to stay **public** for the free minutes and the no-login download
-  link. Never put private data in an input: the text and URLs you send are stored
-  in the run log and in the release notes.
-- Background images and clips are fetched by ffmpeg at render time, so the URL
-  must be publicly reachable (a direct image link, not a web page).
-- `render.py` also runs on a normal machine with ffmpeg and a TTF in `fonts/`:
-  `python3 render.py --text "..." --image photo.jpg --out out/reel.mp4`
+```bash
+# static
+python3 render.py --text "حامل لابتوب معدني — 299 جنيه" --image photo.jpg --out out/reel.mp4
+# icons template + voice
+python3 karam.py --scene scenes/stopper.json --icons build/icons.png --fontsdir fonts --out out/reel.mp4
+python3 voice.py --video out/reel.mp4 --scene scenes/stopper.json --out out/voiced.mp4
+```
+
+Needs ffmpeg with libass, `edge-tts`, `ffmpeg-normalize`, and the fonts in `fonts/`.
+`cut_silence.py` is a plain-ffmpeg stand-in for auto-editor when its binary cannot run
+(it needs glibc ≥ 2.38).
+
+## Adding a product
+
+Add `scenes/<name>.json`:
+
+```json
+{
+  "brand": "لبنى ستور",
+  "beats": [
+    {"icon": "droplet", "text": "حوضك بيسد؟"},
+    {"icon": "tag", "text": "79 جنيه", "gold": true},
+    {"icon": "heart", "text": "تابع", "sec": 1.4}
+  ]
+}
+```
+
+Icons available (index order in `assets/icons.svg`): `droplet`, `bug`, `circle-dot`,
+`shield-check`, `ruler-2`, `bath`, `hand-stop`, `sparkles`, `tag`, `coins`, `gift`,
+`heart`, `bookmark`, `message-circle`, `star`, `droplet-off`.
