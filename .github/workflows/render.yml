@@ -1,54 +1,71 @@
 name: render-reel
 
-# Builds a vertical 1080x1920 MP4 with Arabic text burned in, and publishes it
-# as a public release asset (a plain download link).
+# Builds a vertical 1080x1920 MP4 and publishes it as a public release asset
+# (a plain download link). Two modes:
+#
+#   static : one block of Arabic text over a photo/clip or a solid colour.
+#   icons  : the «كرم وكريم» template - beige canvas, navy line-art icons that
+#            appear one at a time with a sound, two-word captions that change
+#            with them, gold numbers, brand wordmark at the bottom.
 #
 # Run it from the Actions tab, or dispatch it from the store bot:
 #   POST /repos/{owner}/{repo}/actions/workflows/render.yml/dispatches
-#   {"ref":"main","inputs":{"text":"...","style":"dark","seconds":"8"}}
+#   {"ref":"main","inputs":{"mode":"icons","scene":"stopper"}}
 # The finished link is a release tag named reel-<run_id> (see README).
 
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: "static (text over a photo) or icons (the كرم وكريم template)"
+        required: false
+        default: static
+        type: choice
+        options: [static, icons]
+      scene:
+        description: "icons mode: scene name from scenes/ (e.g. stopper) or a path"
+        required: false
+        default: stopper
+        type: string
       text:
-        description: "Arabic text. Use | for a line break."
-        required: true
+        description: "static mode: Arabic text. Use | for a line break."
+        required: false
+        default: ""
         type: string
       image_url:
-        description: "Background image or video clip URL (empty = solid colour)"
+        description: "static mode: background image or clip URL (empty = solid colour)"
         required: false
         default: ""
         type: string
       style:
-        description: "Colour style"
+        description: "static mode: colour style"
         required: false
         default: dark
         type: choice
         options: [dark, beige, navy, white]
       valign:
-        description: "Where the text sits"
+        description: "static mode: where the text sits"
         required: false
         default: center
         type: choice
         options: [center, top, bottom]
       seconds:
-        description: "Length in seconds (3-30)"
+        description: "static mode: length in seconds (3-30)"
         required: false
         default: "8"
         type: string
       brand:
-        description: "Small footer line (empty = none)"
+        description: "small footer line / wordmark (empty = none)"
         required: false
         default: ""
         type: string
       music_url:
-        description: "Background music URL, mp3/m4a (empty = silent)"
+        description: "static mode: background music URL, mp3/m4a (empty = silent)"
         required: false
         default: ""
         type: string
       font:
-        description: "Arabic typeface"
+        description: "static mode: Arabic typeface"
         required: false
         default: noto
         type: choice
@@ -79,14 +96,18 @@ jobs:
             exit 1
           fi
           mkdir -p fonts
+          base='https://github.com/google/fonts/raw/main/ofl'
           curl -fsSL -o fonts/NotoNaskhArabic.ttf \
-            'https://github.com/google/fonts/raw/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf'
-          curl -fsSL -o fonts/Amiri-Regular.ttf \
-            'https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf'
+            "$base/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf"
+          curl -fsSL -o fonts/Amiri-Regular.ttf "$base/amiri/Amiri-Regular.ttf"
+          curl -fsSL -o fonts/Almarai-Regular.ttf "$base/almarai/Almarai-Regular.ttf"
+          curl -fsSL -o fonts/Almarai-ExtraBold.ttf "$base/almarai/Almarai-ExtraBold.ttf"
           ls -l fonts
 
       - name: Render the reel
         env:
+          MODE: ${{ inputs.mode }}
+          SCENE: ${{ inputs.scene }}
           TEXT: ${{ inputs.text }}
           IMAGE_URL: ${{ inputs.image_url }}
           STYLE: ${{ inputs.style }}
@@ -97,13 +118,29 @@ jobs:
           FONT_CHOICE: ${{ inputs.font }}
         run: |
           set -euo pipefail
-          FONT_NAME="Noto Naskh Arabic"
-          if [ "$FONT_CHOICE" = "amiri" ]; then FONT_NAME="Amiri"; fi
-          ARGS=(--text "$TEXT" --style "$STYLE" --valign "$VALIGN" --seconds "$SECONDS_IN"
-                --brand "$BRAND" --font "$FONT_NAME" --fontsdir fonts --out out/reel.mp4)
-          if [ -n "$IMAGE_URL" ]; then ARGS+=(--image "$IMAGE_URL"); fi
-          if [ -n "$MUSIC_URL" ]; then ARGS+=(--music "$MUSIC_URL"); fi
-          python3 render.py "${ARGS[@]}"
+          if [ "$MODE" = "icons" ]; then
+            SCENE_FILE="scenes/${SCENE}.json"
+            if [ ! -f "$SCENE_FILE" ]; then SCENE_FILE="$SCENE"; fi
+            if [ ! -f "$SCENE_FILE" ]; then
+              echo "scene not found: $SCENE" >&2
+              exit 1
+            fi
+            echo "scene: $SCENE_FILE"
+            python3 karam.py --scene "$SCENE_FILE" --icons assets/icons.png \
+              --fontsdir fonts --out out/reel.mp4
+          else
+            if [ -z "$TEXT" ]; then
+              echo "static mode needs text" >&2
+              exit 1
+            fi
+            FONT_NAME="Noto Naskh Arabic"
+            if [ "$FONT_CHOICE" = "amiri" ]; then FONT_NAME="Amiri"; fi
+            ARGS=(--text "$TEXT" --style "$STYLE" --valign "$VALIGN" --seconds "$SECONDS_IN"
+                  --brand "$BRAND" --font "$FONT_NAME" --fontsdir fonts --out out/reel.mp4)
+            if [ -n "$IMAGE_URL" ]; then ARGS+=(--image "$IMAGE_URL"); fi
+            if [ -n "$MUSIC_URL" ]; then ARGS+=(--music "$MUSIC_URL"); fi
+            python3 render.py "${ARGS[@]}"
+          fi
           ffprobe -v error -select_streams v:0 \
             -show_entries stream=width,height -of default=nw=1 out/reel.mp4
           ls -l out/reel.mp4
