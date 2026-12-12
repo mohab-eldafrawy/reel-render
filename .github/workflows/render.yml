@@ -67,18 +67,22 @@ jobs:
       - name: Install ffmpeg and Arabic fonts
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fontconfig fonts-noto-naskh-arabic fonts-amiri
-          mkdir -p fonts
-          find /usr/share/fonts -type f \
-            \( -name 'NotoNaskhArabic-*.ttf' -o -name 'Amiri-*.ttf' \) \
-            -exec cp -v {} fonts/ \;
-          if ! ls fonts/*.ttf >/dev/null 2>&1; then
-            echo "no system font found, downloading Noto Naskh Arabic"
-            curl -fsSL -o fonts/NotoNaskhArabic.ttf \
-              'https://github.com/google/fonts/raw/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf'
+          # ffmpeg ships with the runner image; install it only if it is missing.
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -qq ffmpeg
           fi
-          fc-cache -f >/dev/null
+          ffmpeg -hide_banner -version | head -1
+          # the render needs libass, which carries HarfBuzz + bidi for Arabic
+          if ! ffmpeg -hide_banner -filters 2>/dev/null | grep -qw ass; then
+            echo "ffmpeg here has no libass" >&2
+            exit 1
+          fi
+          mkdir -p fonts
+          curl -fsSL -o fonts/NotoNaskhArabic.ttf \
+            'https://github.com/google/fonts/raw/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf'
+          curl -fsSL -o fonts/Amiri-Regular.ttf \
+            'https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf'
           ls -l fonts
 
       - name: Render the reel
