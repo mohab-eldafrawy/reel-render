@@ -1,0 +1,51 @@
+{
+ "brand": "قبل الإمضا",
+ "beats": [
+  {
+   "icon": "droplet",
+   "text": "مشكلة في البيت؟"
+  },
+  {
+   "icon": "bug",
+   "text": "الحل بسيط"
+  },
+  {
+   "icon": "circle-dot",
+   "text": "منتج عملي"
+  },
+  {
+   "icon": "shield-check",
+   "text": "وسهل الاستخدام"
+  },
+  {
+   "icon": "tag",
+   "text": "٧٩ جنيه",
+   "gold": true
+  },
+  {
+   "icon": "coins",
+   "text": "٢ بـ ١٣٩",
+   "gold": true
+  },
+  {
+   "icon": "coins",
+   "text": "٣ بـ ١٨٩",
+   "gold": true
+  },
+  {
+   "icon": "heart",
+   "text": "تابع",
+   "sec": 1.4
+  },
+  {
+   "icon": "bookmark",
+   "text": "احفظ",
+   "sec": 1.4
+  },
+  {
+   "icon": "message-circle",
+   "text": "وعلّق",
+   "sec": 1.4
+  }
+ ]
+}
