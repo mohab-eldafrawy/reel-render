@@ -123,10 +123,15 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" out/reel.mp4 \
-            --title "reel ${{ github.run_id }}" \
-            --notes "Rendered by the render-reel workflow (run ${{ github.run_id }})." \
-            --latest=false
+          # a re-run of the same workflow run reuses the tag, so upload over it
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/reel.mp4 --clobber
+          else
+            gh release create "$TAG" out/reel.mp4 \
+              --title "reel ${{ github.run_id }}" \
+              --notes "Rendered by the render-reel workflow (run ${{ github.run_id }})." \
+              --latest=false
+          fi
           URL="https://github.com/$REPO/releases/download/$TAG/reel.mp4"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           {
