@@ -217,11 +217,26 @@ jobs:
           mv out/reel_cut.mp4 out/reel.mp4
           ffprobe -v error -show_entries format=duration -of default=nw=1 out/reel.mp4
 
+      - name: Diagnostics (fonts, subtitles, a frame)
+        if: always()
+        run: |
+          echo "== fonts visible to fontconfig"
+          fc-list | grep -iE 'almarai|naskh|amiri' || echo "none found by fc-list"
+          echo "== fonts dir"
+          ls -l fonts || true
+          echo "== first caption events"
+          sed -n '/\[Events\]/,$p' build/subs.ass | head -6 || true
+          echo "== frame at 1.6s"
+          ffmpeg -y -hide_banner -loglevel error -ss 1.6 -i out/reel.mp4 \
+            -frames:v 1 build/frame.png && ls -l build/frame.png || true
+
       - name: Upload the video (artifact only, expires in a day)
         uses: actions/upload-artifact@v4
         with:
           name: reel
-          path: out/reel.mp4
+          path: |
+            out/reel.mp4
+            build/frame.png
           retention-days: 1
           if-no-files-found: error
 
