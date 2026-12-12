@@ -65,6 +65,15 @@ def ass_time(seconds):
     return "{}:{:02d}:{:05.2f}".format(h, m, s)
 
 
+def probe_seconds(path):
+    """Length of an audio/video file in seconds, via ffprobe."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=nw=1:nk=1", path],
+        capture_output=True, text=True, check=True)
+    return float(out.stdout.strip())
+
+
 def two_word_chunks(text, size=2):
     words = text.split()
     return [" ".join(words[i:i + size]) for i in range(0, len(words), size)] or [text]
@@ -241,6 +250,13 @@ def main():
     ap.add_argument("--brand-size", type=int, default=64)
     ap.add_argument("--media-url", default="", help="screenshot/clip used as the background on some beats")
     ap.add_argument("--media-beats", default="", help="1-based beat numbers that get the media, e.g. 6,11")
+    ap.add_argument("--voice-track", default="",
+                    help="real recorded voice-over (ogg/mp3/m4a/wav); replaces any TTS")
+    ap.add_argument("--voice-gain", type=float, default=1.0)
+    ap.add_argument("--sfx-gain", type=float, default=0.18,
+                    help="the per-beat pops sit this far under the voice")
+    ap.add_argument("--tail", type=float, default=0.6,
+                    help="seconds of video kept after the voice ends")
     ap.add_argument("--preset", default="veryfast")
     ap.add_argument("--crf", default="21")
     ap.add_argument("--workdir", default="build")
@@ -251,6 +267,28 @@ def main():
     beats = scene["beats"]
     brand = scene.get("brand", "")
     planned, total = plan(beats, args.beat_seconds)
+
+    # a real voice-over drives the length: if it runs past the scene, every
+    # beat is stretched by the same factor so the captions stay with the icons
+    voice_sec = 0.0
+    stretched = False
+    if args.voice_track:
+        voice_sec = probe_seconds(args.voice_track)
+        want = voice_sec + args.tail
+        if want > total + 0.05:
+            factor = want / total
+            beats = [dict(b, sec=round(float(b.get("sec", args.beat_seconds)) * factor, 3))
+                     for b in beats]
+            planned, total = plan(beats, args.beat_seconds)
+            if total < want:
+                planned[-1]["sec"] = round(planned[-1]["sec"] + (want - total), 3)
+                planned[-1]["t1"] = round(planned[-1]["t0"] + planned[-1]["sec"], 3)
+                total = round(planned[-1]["t1"], 3)
+            stretched = True
+            print("voice is {:.2f}s, beats stretched x{:.2f} to {:.2f}s".format(
+                voice_sec, factor, total), flush=True)
+        else:
+            print("voice is {:.2f}s, scene already {:.2f}s".format(voice_sec, total), flush=True)
 
     unknown = [b["icon"] for b in planned if b["icon"] not in ICONS]
     if unknown:
@@ -270,6 +308,19 @@ def main():
                          media_idx=idx, media_input=(4 if args.media_url else None))
     if idx:
         print("media on beats: {}".format(", ".join(str(i + 1) for i in idx)), flush=True)
+
+    voice_input = None
+    if args.voice_track:
+        voice_input = 5 if args.media_url else 4
+        graph += (";[3:a]volume={sg:.2f},aformat=sample_fmts=fltp:channel_layouts=stereo[sfx];"
+                  "[{v}:a]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100,volume={vg:.2f},"
+                  "aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=0:{t:.3f}[vc];"
+                  "[vc][sfx]amix=inputs=2:duration=first:dropout_transition=0,"
+                  "alimiter=limit=0.95[aout]"
+                  ).format(sg=args.sfx_gain, v=voice_input, vg=args.voice_gain, t=total)
+        audio_map = "[aout]"
+    else:
+        audio_map = "3:a"
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
         "-f", "lavfi", "-i", "color=c=0x{}:s=1080x1920:r={}:d={}".format(BG.lstrip("#"), FPS, total),
@@ -278,9 +329,10 @@ def main():
             BG.lstrip("#"),
             ICON_SIZE, ICON_SIZE + SLIDE, FPS, total),
         "-i", sfx_path,
-        ] + (["-loop", "1", "-framerate", str(FPS), "-i", args.media_url] if args.media_url else []) + [
+        ] + (["-loop", "1", "-framerate", str(FPS), "-i", args.media_url] if args.media_url else []) + \
+            (["-i", args.voice_track] if args.voice_track else []) + [
         "-filter_complex", graph,
-        "-map", "[vout]", "-map", "3:a",
+        "-map", "[vout]", "-map", audio_map,
         "-t", str(total), "-r", str(FPS),
         "-c:v", "libx264", "-preset", args.preset, "-crf", args.crf,
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
@@ -289,6 +341,12 @@ def main():
     print("+ " + " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True)
     print("wrote {} ({:.1f}s, {} beats)".format(args.out, total, len(planned)), flush=True)
+    print("reel-meta " + json.dumps({
+        "video_seconds": total,
+        "beats": len(planned),
+        "voice_seconds": round(voice_sec, 2),
+        "stretched": stretched,
+    }), flush=True)
 
 
 if __name__ == "__main__":
