@@ -214,6 +214,7 @@ def main():
     ap.add_argument("--out", default="out/reel.mp4")
     ap.add_argument("--fontsdir", default="fonts")
     ap.add_argument("--font", default="Almarai")
+    ap.add_argument("--brand", default="", help="override the scene brand wordmark")
     ap.add_argument("--beat-seconds", type=float, default=2.0)
     ap.add_argument("--caption-size", type=int, default=128)
     ap.add_argument("--brand-size", type=int, default=64)
@@ -225,7 +226,7 @@ def main():
     with open(args.scene, encoding="utf-8") as fh:
         scene = json.load(fh)
     beats = scene["beats"]
-    brand = scene.get("brand", "")
+    brand = args.brand or scene.get("brand", "")
     planned, total = plan(beats, args.beat_seconds)
 
     unknown = [b["icon"] for b in planned if b["icon"] not in ICONS]
