@@ -1,0 +1,18 @@
+{
+  "brand": "قبل الإمضا",
+  "beats": [
+    {"icon": "coins", "text": "عربونك مش حجز", "gold": true},
+    {"icon": "hand-stop", "text": "دفعت عربون؟"},
+    {"icon": "circle-dot", "text": "مش معناها حجز"},
+    {"icon": "tag", "text": "بيقفل السعر", "gold": true},
+    {"icon": "bookmark", "text": "مش الوحدة"},
+    {"icon": "ruler-2", "text": "الورق بيحجز", "media": true},
+    {"icon": "shield-check", "text": "العقد والجدول"},
+    {"icon": "star", "text": "السعر النهائي", "gold": true},
+    {"icon": "sparkles", "text": "وموعد التسليم"},
+    {"icon": "message-circle", "text": "اسأل قبل ما تمضي"},
+    {"icon": "heart", "text": "قبل الإمضا", "media": true},
+    {"icon": "bookmark", "text": "احفظ", "sec": 1.4},
+    {"icon": "message-circle", "text": "وعلّق", "sec": 1.4}
+  ]
+}
