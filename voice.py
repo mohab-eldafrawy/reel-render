@@ -42,7 +42,7 @@ def scene_text(scene_path):
     return ". ".join(bits) + "."
 
 
-def split_sentences(text, max_chars=120):
+def split_sentences(text, max_chars=70):
     parts = re.split(r"(?<=[.!?؟])\s+", " ".join(text.split()))
     out, cur = [], ""
     for p in parts:
@@ -59,7 +59,7 @@ def split_sentences(text, max_chars=120):
     return out
 
 
-def synth_piece(piece, voice, rate, path, tries=4):
+def synth_piece(piece, voice, rate, path, tries=6):
     for attempt in range(1, tries + 1):
         p = subprocess.run(
             [sys.executable, "-m", "edge_tts", "--voice", voice, "--rate", rate,
@@ -68,7 +68,7 @@ def synth_piece(piece, voice, rate, path, tries=4):
         if p.returncode == 0 and os.path.exists(path) and os.path.getsize(path) > 2000:
             return True
         print("  retry {} for piece ({} bytes)".format(attempt, len(piece)), flush=True)
-        time.sleep(1.5 * attempt)
+        time.sleep(2.0 * attempt)
     return False
 
 
@@ -80,7 +80,7 @@ def build_voice(text, voice, rate, workdir):
     for i, piece in enumerate(pieces):
         path = os.path.join(workdir, "p{:02d}.mp3".format(i))
         if not synth_piece(piece, voice, rate, path):
-            sys.exit("edge-tts failed on piece {}: {}".format(i, piece[:40]))
+            raise RuntimeError("edge-tts failed on piece {}: {}".format(i, piece[:40]))
         made.append(path)
     silence = os.path.join(workdir, "gap.wav")
     run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
@@ -120,7 +120,14 @@ def main():
         sys.exit("nothing to say: pass --text or --scene")
 
     video_len = duration(args.video)
-    vo = build_voice(text, args.voice, args.rate, args.workdir)
+    try:
+        vo = build_voice(text, args.voice, args.rate, args.workdir)
+    except Exception as exc:  # the TTS service is not ours to rely on
+        print("VOICE FAILED, shipping the reel without it: {}".format(exc), file=sys.stderr)
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)) or ".", exist_ok=True)
+        import shutil
+        shutil.copyfile(args.video, args.out)
+        return
     vo_len = duration(vo)
 
     room = max(1.0, video_len - args.delay_ms / 1000.0 - 0.3)
