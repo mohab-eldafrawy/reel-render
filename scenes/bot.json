@@ -3,11 +3,11 @@
  "beats": [
   {
    "icon": "droplet",
-   "text": "مشكلة انسداد"
+   "text": "مشكلة الحوض"
   },
   {
    "icon": "bug",
-   "text": "وجع راس"
+   "text": "وجع الرأس"
   },
   {
    "icon": "circle-dot",
@@ -15,7 +15,7 @@
   },
   {
    "icon": "shield-check",
-   "text": "سهلة التنظيف"
+   "text": "تنضيف سهلة"
   },
   {
    "icon": "tag",
