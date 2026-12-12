@@ -11,7 +11,11 @@ name: render-reel
 # Run it from the Actions tab, or dispatch it from the store bot:
 #   POST /repos/{owner}/{repo}/actions/workflows/render.yml/dispatches
 #   {"ref":"main","inputs":{"mode":"icons","scene":"stopper"}}
-# The finished link is a release tag named reel-<run_id> (see README).
+#
+# The video leaves as a workflow ARTIFACT, never a release: artifacts of this
+# private repo are only downloadable with the bot's token, and they expire in a
+# day. Nothing here is public, and the run log is private too, so a client name
+# in an input stays inside the account.
 
 on:
   workflow_dispatch:
@@ -72,7 +76,7 @@ on:
         options: [noto, amiri]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   render:
@@ -154,34 +158,18 @@ jobs:
             -show_entries stream=width,height -of default=nw=1 out/reel.mp4
           ls -l out/reel.mp4
 
-      - name: Upload the artifact
+      - name: Upload the video (artifact only, expires in a day)
         uses: actions/upload-artifact@v4
         with:
-          name: reel-${{ github.run_id }}
+          name: reel
           path: out/reel.mp4
-          retention-days: 14
+          retention-days: 1
+          if-no-files-found: error
 
-      - name: Publish a public download link
-        id: publish
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: reel-${{ github.run_id }}
-          REPO: ${{ github.repository }}
+      - name: Summary
         run: |
-          set -euo pipefail
-          # a re-run of the same workflow run reuses the tag, so upload over it
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" out/reel.mp4 --clobber
-          else
-            gh release create "$TAG" out/reel.mp4 \
-              --title "reel ${{ github.run_id }}" \
-              --notes "Rendered by the render-reel workflow (run ${{ github.run_id }})." \
-              --latest=false
-          fi
-          URL="https://github.com/$REPO/releases/download/$TAG/reel.mp4"
-          echo "url=$URL" >> "$GITHUB_OUTPUT"
           {
             echo "### Reel ready"
             echo ""
-            echo "$URL"
+            echo "artifact: reel (run ${{ github.run_id }}), expires in 1 day"
           } >> "$GITHUB_STEP_SUMMARY"
