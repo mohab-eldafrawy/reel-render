@@ -3,23 +3,19 @@
  "beats": [
   {
    "icon": "droplet",
-   "text": "الحوض بيطير"
+   "text": "مشكلة انسداد"
   },
   {
    "icon": "bug",
-   "text": "المياه بتتسرب"
+   "text": "وجع راس"
   },
   {
    "icon": "circle-dot",
-   "text": "السدادة بتمنع تسرب"
+   "text": "سدادة حوض"
   },
   {
    "icon": "shield-check",
-   "text": "الحوض يبقى نظيف"
-  },
-  {
-   "icon": "ruler-2",
-   "text": "التنظيف سهل جدا"
+   "text": "سهلة التنظيف"
   },
   {
    "icon": "tag",
