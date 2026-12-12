@@ -170,7 +170,15 @@ def make_sfx(path, planned, total, rate=44100):
         fh.writeframes(buf.tobytes())
 
 
-def build_filter(planned, ass_path, fontsdir, icon_count):
+def media_beats(planned, spec):
+    """Which beats (0-based) get the background media."""
+    if spec:
+        want = [int(x) for x in re.split(r"[,\s]+", spec.strip()) if x]
+        return [i for i in (w - 1 for w in want) if 0 <= i < len(planned)]
+    return [i for i, b in enumerate(planned) if b.get("media")]
+
+
+def build_filter(planned, ass_path, fontsdir, icon_count, media_idx=(), media_input=None):
     """Icons are staged on a small transparent canvas (one at a time), then the
     whole stage is composited once onto the 1080x1920 frame."""
     stage_w, stage_h = ICON_SIZE, ICON_SIZE + SLIDE
@@ -187,7 +195,7 @@ def build_filter(planned, ass_path, fontsdir, icon_count):
                 i=i, t=TILE, x=col * TILE, y=row * TILE, s=ICON_SIZE,
                 fi=beat["t0"] + 0.05, fo=beat["t1"] - 0.20)
         )
-    parts.append("[2:v]format=rgba[stage0]")
+    parts.append("[2:v]format=rgba,colorchannelmixer=aa=0[stage0]")
     prev = "stage0"
     for i, beat in enumerate(planned):
         y_expr = "{sl}*(1-min(1\\,max(0\\,(t-{t:.3f}))/0.34))".format(
@@ -199,10 +207,24 @@ def build_filter(planned, ass_path, fontsdir, icon_count):
         )
         prev = out
     parts.insert(0, "[0:v]format=yuv420p[bg]")
+    base = "bg"
+    if media_idx and media_input is not None:
+        windows = [(planned[i]["t0"], planned[i]["t1"]) for i in media_idx]
+        a = min(w[0] for w in windows)
+        b = max(w[1] for w in windows)
+        scrim = "0x{}@0.62".format(BG.lstrip("#"))
+        parts.append(
+            "[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+            "setsar=1,fps={fps},format=rgba,"
+            "fade=t=in:st={a:.3f}:d=0.30:alpha=1,fade=t=out:st={b:.3f}:d=0.30:alpha=1,"
+            "drawbox=x=0:y=0:w=iw:h=ih:color={scrim}:t=fill[med]".format(
+                i=media_input, fps=FPS, a=a, b=b - 0.30, scrim=scrim))
+        parts.append("[bg][med]overlay=0:0[bgmed]")
+        base = "bgmed"
     rule = "drawbox=x=430:y={}:w=220:h=7:color=0x{}@1:t=fill".format(
         RULE_Y, GOLD.lstrip("#"))
     parts.append(
-        "[bg][{p}]overlay=x=(W-w)/2:y={y}[vst]".format(p=prev, y=ICON_Y))
+        "[{b}][{p}]overlay=x=(W-w)/2:y={y}[vst]".format(b=base, p=prev, y=ICON_Y))
     parts.append("[vst]{},ass={}:fontsdir={}[vout]".format(rule, ass_path, fontsdir))
     return ";".join(parts)
 
@@ -214,10 +236,11 @@ def main():
     ap.add_argument("--out", default="out/reel.mp4")
     ap.add_argument("--fontsdir", default="fonts")
     ap.add_argument("--font", default="Almarai")
-    ap.add_argument("--brand", default="", help="override the scene brand wordmark")
     ap.add_argument("--beat-seconds", type=float, default=2.0)
     ap.add_argument("--caption-size", type=int, default=128)
     ap.add_argument("--brand-size", type=int, default=64)
+    ap.add_argument("--media-url", default="", help="screenshot/clip used as the background on some beats")
+    ap.add_argument("--media-beats", default="", help="1-based beat numbers that get the media, e.g. 6,11")
     ap.add_argument("--preset", default="veryfast")
     ap.add_argument("--crf", default="21")
     ap.add_argument("--workdir", default="build")
@@ -226,7 +249,7 @@ def main():
     with open(args.scene, encoding="utf-8") as fh:
         scene = json.load(fh)
     beats = scene["beats"]
-    brand = args.brand or scene.get("brand", "")
+    brand = scene.get("brand", "")
     planned, total = plan(beats, args.beat_seconds)
 
     unknown = [b["icon"] for b in planned if b["icon"] not in ICONS]
@@ -242,7 +265,11 @@ def main():
                            args.caption_size, args.brand_size))
     make_sfx(sfx_path, planned, total)
 
-    graph = build_filter(planned, ass_path, args.fontsdir, len(planned))
+    idx = media_beats(planned, args.media_beats) if args.media_url else []
+    graph = build_filter(planned, ass_path, args.fontsdir, len(planned),
+                         media_idx=idx, media_input=(4 if args.media_url else None))
+    if idx:
+        print("media on beats: {}".format(", ".join(str(i + 1) for i in idx)), flush=True)
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
         "-f", "lavfi", "-i", "color=c=0x{}:s=1080x1920:r={}:d={}".format(BG.lstrip("#"), FPS, total),
@@ -251,6 +278,7 @@ def main():
             BG.lstrip("#"),
             ICON_SIZE, ICON_SIZE + SLIDE, FPS, total),
         "-i", sfx_path,
+        ] + (["-loop", "1", "-framerate", str(FPS), "-i", args.media_url] if args.media_url else []) + [
         "-filter_complex", graph,
         "-map", "[vout]", "-map", "3:a",
         "-t", str(total), "-r", str(FPS),
