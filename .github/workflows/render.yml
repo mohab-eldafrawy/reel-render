@@ -103,6 +103,15 @@ jobs:
           curl -fsSL -o fonts/Almarai-Regular.ttf "$base/almarai/Almarai-Regular.ttf"
           curl -fsSL -o fonts/Almarai-ExtraBold.ttf "$base/almarai/Almarai-ExtraBold.ttf"
           ls -l fonts
+          # icons mode: rasterise the icon sprite (assets/icons.svg) to a PNG grid
+          if ! command -v rsvg-convert >/dev/null 2>&1; then
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -qq librsvg2-bin
+          fi
+          command -v rsvg-convert >/dev/null 2>&1 || { echo "rsvg-convert missing" >&2; exit 1; }
+          mkdir -p build
+          rsvg-convert -w 2048 -h 2048 assets/icons.svg -o build/icons.png
+          ls -l build
 
       - name: Render the reel
         env:
@@ -126,7 +135,7 @@ jobs:
               exit 1
             fi
             echo "scene: $SCENE_FILE"
-            python3 karam.py --scene "$SCENE_FILE" --icons assets/icons.png \
+            python3 karam.py --scene "$SCENE_FILE" --icons build/icons.png \
               --fontsdir fonts --out out/reel.mp4
           else
             if [ -z "$TEXT" ]; then
